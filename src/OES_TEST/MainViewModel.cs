@@ -108,8 +108,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     /// The native DLL lets a process open a device it already has open, and that stalls the handle in use;
     /// closing the second handle then hangs it for good (verified on the bench). So before enumerating, every
     /// other slot holding a USB device is disconnected, and it gets its own serial back afterwards — and its
-    /// acquisition restarted — once all devices are open. Handles are matched to slots by serial, read from the
-    /// handle itself (<see cref="NativeSerial"/>), so a unit that came back at another index after a replug still
+    /// acquisition restarted — once all devices are open. Handles are matched to slots by serial — each discovery
+    /// handle carries its own (<see cref="OpenedHandle.SerialNumber"/>, SDK 0.6.7) — so a unit that came back at another index after a replug still
     /// goes to its own panel. A target with no serial to look for takes the first unclaimed device.
     /// </para>
     /// </summary>
@@ -128,7 +128,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         if (usbTargets.Count == 0 && paused.Count == 0) return;
 
         var pool = (await Task.Run(() => OesDiscovery.OpenAllDevices()))
-            .Select(h => (Handle: h, Serial: NativeSerial.Read(h)))
+            .Select(h => (Handle: h, Serial: h.SerialNumber))
             .ToList();
         int found = pool.Count;
         Debug.WriteLine($"PairUsbAsync: {pool.Count} USB device(s): {string.Join(", ", pool.Select(p => p.Serial))}");
