@@ -95,6 +95,20 @@
                 <TextBlock Text="{Binding SerialNumber}" Margin="0,0,16,0"/>
                 <TextBlock Text="Frame:" FontWeight="Bold" Margin="0,0,4,0"/>
                 <TextBlock Text="{Binding FrameSize}" Margin="0,0,16,0"/>
+                <TextBlock Text="Applied Int:" FontWeight="Bold" Margin="0,0,4,0"/>
+                <TextBlock Text="{Binding AppliedIntegrationTimeText}" Margin="0,0,16,0">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsIntegrationTimeAdjusted}" Value="True">
+                                    <Setter Property="Foreground" Value="#D2691E"/>
+                                    <Setter Property="FontWeight" Value="Bold"/>
+                                    <Setter Property="ToolTip" Value="The device applied a different integration time than requested (firmware raises values below its minimum without reporting an error)."/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <TextBlock Text="Last:" FontWeight="Bold" Margin="0,0,4,0"/>
                 <TextBlock Text="{Binding LastFrameTimeText}" Margin="0,0,16,0"/>
                 <TextBlock Text="Test Mode:" FontWeight="Bold" Margin="0,0,4,0"/>

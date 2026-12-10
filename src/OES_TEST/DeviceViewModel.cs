@@ -188,6 +188,36 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
     }
     public string LastFrameTimeText => LastFrameTime?.ToString("HH:mm:ss.fff") ?? "—";
 
+    // Integration time the device actually applied (SDK 0.6.4+). The firmware silently raises a
+    // request below its own floor (~40 µs measured), so this can differ from IntegrationTimeMs.
+    // Null until the SDK has read it back — after the first frame of an acquisition and after
+    // every parameter change — and in test mode.
+    private float? _appliedIntegrationTimeMs;
+    public float? AppliedIntegrationTimeMs
+    {
+        get => _appliedIntegrationTimeMs;
+        private set
+        {
+            if (Set(ref _appliedIntegrationTimeMs, value))
+            {
+                OnPropertyChanged(nameof(AppliedIntegrationTimeText));
+                OnPropertyChanged(nameof(IsIntegrationTimeAdjusted));
+            }
+        }
+    }
+    public string AppliedIntegrationTimeText =>
+        AppliedIntegrationTimeMs is float v ? v.ToString("0.###", CultureInfo.InvariantCulture) + " ms" : "—";
+
+    // The value last sent to the device (not the textbox, which may hold an un-applied edit).
+    private float _requestedIntegrationTimeMs;
+
+    /// <summary>True when the device applied a different integration time than was requested.</summary>
+    public bool IsIntegrationTimeAdjusted =>
+        AppliedIntegrationTimeMs is float v && Math.Abs(v - _requestedIntegrationTimeMs) > 0.0005f;
+
+    private void RefreshAppliedIntegrationTime() =>
+        AppliedIntegrationTimeMs = _device?.DeviceInfo.AppliedIntegrationTimeMs;
+
     private bool _isTestMode;
     public bool IsTestMode { get => _isTestMode; private set => Set(ref _isTestMode, value); }
 
@@ -281,6 +311,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
             FrameSize = _device.DeviceInfo.FrameSize;
             IsTestMode = _device.DeviceInfo.IsSimulated;
             StatusMessage = $"Connected{(IsTestMode ? " (Test Mode)" : "")}";
+            RefreshAppliedIntegrationTime();
         }
         else
         {
@@ -329,6 +360,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
             IsConnected = false;
             IsAcquiring = false;
             IsTestMode = false;
+            AppliedIntegrationTimeMs = null;
             StatusMessage = "Disconnected";
             IsBusy = false;
         }
@@ -360,6 +392,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
         {
             await _device.UpdateParametersAsync(BuildParameters());
             StatusMessage = "Parameters updated";
+            RefreshAppliedIntegrationTime();
         }
         catch (Exception ex)
         {
@@ -371,18 +404,23 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private OesParameters BuildParameters() => new()
+    private OesParameters BuildParameters()
     {
-        IntegrationTimeMs      = IntegrationTimeMs,
-        AverageCount           = AverageCount,
-        PollingIntervalMs      = PollingIntervalMs,
-        ForceSimulation        = ForceTestMode,
-        EnableBackgroundRemove = EnableBackgroundRemove,
-        ConnectionType         = ConnectionType,
-        IpAddress              = IpAddress,
-        AcquireMode            = AcquireMode,
-        AverageMode            = AverageMode,
-    };
+        _requestedIntegrationTimeMs = IntegrationTimeMs;
+        OnPropertyChanged(nameof(IsIntegrationTimeAdjusted));
+        return new()
+        {
+            IntegrationTimeMs      = IntegrationTimeMs,
+            AverageCount           = AverageCount,
+            PollingIntervalMs      = PollingIntervalMs,
+            ForceSimulation        = ForceTestMode,
+            EnableBackgroundRemove = EnableBackgroundRemove,
+            ConnectionType         = ConnectionType,
+            IpAddress              = IpAddress,
+            AcquireMode            = AcquireMode,
+            AverageMode            = AverageMode,
+        };
+    }
 
     private void OnStatusChanged(object? sender, DeviceConnectionStatus s) =>
         _dispatcher.BeginInvoke(() =>
@@ -396,6 +434,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
             {
                 IsConnected = false;
                 IsAcquiring = false;
+                AppliedIntegrationTimeMs = null;
                 StatusMessage = "Connection lost — reconnect";
                 return;
             }
@@ -448,6 +487,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
         }
 
         LastFrameTime = sample.Timestamp;
+        RefreshAppliedIntegrationTime();
         IsTestMode = sample.IsSimulated;
         if (FrameSize == 0) FrameSize = n;
         if (SerialNumber == "—" && !string.IsNullOrWhiteSpace(sample.SerialNumber))
@@ -512,8 +552,9 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
         writer.WriteLine("# Device,{0}", Name);
         writer.WriteLine("# SerialNumber,{0}", string.IsNullOrWhiteSpace(sample.SerialNumber) ? "" : sample.SerialNumber);
         writer.WriteLine("# Timestamp,{0}", sample.Timestamp.ToString("o", inv));
-        writer.WriteLine("# IntegrationTimeMs,{0}", IntegrationTimeMs.ToString(inv));
-        writer.WriteLine("# AverageCount,{0}", AverageCount.ToString(inv));
+        writer.WriteLine("# IntegrationTimeMs,{0}", sample.IntegrationTime.ToString(inv));
+        writer.WriteLine("# AppliedIntegrationTimeMs,{0}", AppliedIntegrationTimeMs?.ToString(inv) ?? "");
+        writer.WriteLine("# AverageCount,{0}", sample.AverageCount.ToString(inv));
         writer.WriteLine("# IsTestMode,{0}", sample.IsSimulated);
         writer.WriteLine("# Points,{0}", n);
         writer.WriteLine("Wavelength (nm),Intensity");

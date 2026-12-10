@@ -70,5 +70,6 @@ Each `DevicePanel` has a **Type** selector (`DeviceViewModel.ConnectionType`, de
 ### Conventions
 
 - `RootNamespace`/`AssemblyName` is `OesTest` while the folder and solution are `OES_TEST` — namespace is `OesTest`, not `OES_TEST`.
+- The status bar's **Applied Int** shows `OesDeviceInfo.AppliedIntegrationTimeMs` (SDK 0.6.4+), refreshed on connect, Apply and every frame; it turns orange when it differs from the value last sent (the firmware silently raises requests below its floor). The CSV header writes the frame's own `IntegrationTime`/`AverageCount` (accurate per frame since 0.6.5) plus `AppliedIntegrationTimeMs`.
 - CSV writing uses `CultureInfo.InvariantCulture` and `"R"` round-trip formatting, with `#`-prefixed metadata header lines before the `Wavelength (nm),Intensity` row.
 - `Dispose()` chains down: window `Closed` → `MainViewModel.Dispose()` → each `DeviceViewModel.Dispose()` → unsubscribe + `OesSpectrometer.Dispose()`.
