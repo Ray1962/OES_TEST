@@ -388,6 +388,17 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
         _dispatcher.BeginInvoke(() =>
         {
             Status = s;
+            // Since SDK 0.6.3 a connection-level failure (cable pulled, socket reset) clears the
+            // device's IsConnected and reports Disconnected before ErrorOccurred. Follow it so the
+            // panel stops claiming a live connection and Connect is enabled again. Skipped while
+            // busy: our own Connect/Disconnect paths set IsConnected themselves.
+            if (s == DeviceConnectionStatus.Disconnected && IsConnected && !IsBusy)
+            {
+                IsConnected = false;
+                IsAcquiring = false;
+                StatusMessage = "Connection lost — reconnect";
+                return;
+            }
             // The SDK stops the acquisition loop by itself after MaxConsecutiveErrors and reports it
             // by leaving the Acquiring state. Follow it, or the panel keeps claiming it is acquiring
             // and Start stays disabled with nothing running.
