@@ -231,7 +231,31 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
     public RelayCommand ApplyParamsCommand { get; }
     public RelayCommand SaveCsvCommand { get; }
 
-    private Task ConnectAsync() => ConnectStandaloneAsync();
+    // Serial of a USB device whose cable was pulled (SDK 0.6.6 reports it as Disconnected). The next Connect
+    // asks MainViewModel to find this serial instead of opening index 0: a replugged unit need not come back
+    // there — on the bench the other spectrometer took index 0 while it was out.
+    private string? _reconnectSerial;
+    public string? ReconnectSerial => _reconnectSerial;
+    public void ClearReconnectSerial() => _reconnectSerial = null;
+
+    /// <summary>A real USB device is open on this slot — re-opening every device would break its handle.</summary>
+    public bool HoldsUsbDevice => IsConnected && !IsTestMode && ConnectionType == OesConnectionType.Usb;
+
+    /// <summary>
+    /// Set by <see cref="MainViewModel"/>: the per-panel Connect goes through it so a USB connect that has to
+    /// enumerate devices never re-opens one the other panel is using. Null → plain standalone connect.
+    /// </summary>
+    public Func<DeviceViewModel, Task>? ConnectCoordinator { get; set; }
+
+    private Task ConnectAsync() =>
+        ConnectCoordinator is { } coordinate ? coordinate(this) : ConnectStandaloneAsync();
+
+    /// <summary>Shown when a slot asked to find its serial and the device is not there.</summary>
+    public void ReportNoFreeDevice(int found) =>
+        StatusMessage = $"No free USB device ({found} found, all taken) — plug one in and press Connect";
+
+    public void ReportNotFound(string serial) =>
+        StatusMessage = $"{serial} not found — plug it in and press Connect (the next Connect takes any free device)";
 
     /// <summary>
     /// Same as the per-device Connect button: each instance independently enumerates and opens
@@ -366,7 +390,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
         }
     }
 
-    private async Task StartAcquisitionAsync()
+    public async Task StartAcquisitionAsync()
     {
         if (_device is null) return;
         if (await _device.StartAcquisitionAsync())
@@ -435,7 +459,9 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
                 IsConnected = false;
                 IsAcquiring = false;
                 AppliedIntegrationTimeMs = null;
-                StatusMessage = "Connection lost — reconnect";
+                if (!IsTestMode && ConnectionType == OesConnectionType.Usb && SerialNumber != "—")
+                    _reconnectSerial = SerialNumber;
+                StatusMessage = ConnectionLostHint();
                 return;
             }
             // The SDK stops the acquisition loop by itself after MaxConsecutiveErrors and reports it
@@ -448,8 +474,15 @@ public sealed class DeviceViewModel : INotifyPropertyChanged, IDisposable
             }
         });
 
+    // The SDK raises the connection-loss error right after the Disconnected status; keep the hint visible.
     private void OnErrorOccurred(object? sender, OesErrorEventArgs e) =>
-        _dispatcher.BeginInvoke(() => StatusMessage = "Error: " + e.Message);
+        _dispatcher.BeginInvoke(() => StatusMessage = !IsConnected && e.Message.Contains("Connection lost")
+            ? ConnectionLostHint() + " — " + e.Message
+            : "Error: " + e.Message);
+
+    private string ConnectionLostHint() => _reconnectSerial is { } sn
+        ? $"Connection lost — plug {sn} back in, then Connect"
+        : "Connection lost — reconnect";
 
     private void OnDllNotFound(object? sender, DllNotFoundNotification n) =>
         _dispatcher.BeginInvoke(() =>
